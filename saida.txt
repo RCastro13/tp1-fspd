@@ -1,4 +1,6 @@
 ./bin/main 
+gcc -O2 -Wall -pthread -c main.c -o obj/main.o
+gcc -O2 -Wall -pthread -o bin/main obj/main.o obj/passa_tempo.o
   4 [ 22.22 @01 z  4
   4 [ 33.33 @01 z  2
   6 ) 33.33 @01

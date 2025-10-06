@@ -34,15 +34,15 @@ static Position *positions;
 static int N_positions, N_threads;
 
 //Função que vai realizar a leitura de todo o input e inicializar as estruturas de dados
-ThreadPlan* read_input(pthread_t **th_out) {
-    if (scanf("%d %d", &N_positions, &N_threads) != 2) {
+ThreadPlan* read_input(pthread_t **th_out){
+    if(scanf("%d %d", &N_positions, &N_threads) != 2){
         fprintf(stderr, "Erro ao ler N_positions e N_threads\n");
         exit(1);
     }
 
     positions = calloc(N_positions, sizeof(Position));
-    if (!positions) { perror("calloc"); exit(1); }
-    for (int i = 0; i < N_positions; ++i) {
+    if(!positions){ perror("calloc"); exit(1); }
+    for(int i = 0; i < N_positions; ++i){
         pthread_mutex_init(&positions[i].mutex, NULL);
         positions[i].head = positions[i].tail = NULL;
         positions[i].occupied = 0;
@@ -51,9 +51,9 @@ ThreadPlan* read_input(pthread_t **th_out) {
     ThreadPlan *plans = malloc(N_threads * sizeof(ThreadPlan));
     *th_out = malloc(N_threads * sizeof(pthread_t));
 
-    for (int i = 0; i < N_threads; ++i) {
+    for(int i = 0; i < N_threads; ++i){
         int tid, gid, start_delay, k;
-        if (scanf("%d %d %d %d", &tid, &gid, &start_delay, &k) != 4) {
+        if(scanf("%d %d %d %d", &tid, &gid, &start_delay, &k) != 4){
             fprintf(stderr, "Erro leitura header thread %d\n", i);
             exit(1);
         }
@@ -62,22 +62,22 @@ ThreadPlan* read_input(pthread_t **th_out) {
         plans[i].start_delay = start_delay;
         plans[i].k = k;
 
-        if (k > 0) {
+        if(k > 0){
             plans[i].pos = malloc(k * sizeof(int));
             plans[i].stay = malloc(k * sizeof(int));
-            if (!plans[i].pos || !plans[i].stay) { perror("malloc"); exit(1); }
-        } else {
+            if(!plans[i].pos || !plans[i].stay) { perror("malloc"); exit(1); }
+        }else{
             plans[i].pos = NULL;
             plans[i].stay = NULL;
         }
 
-        for (int j = 0; j < k; ++j) {
+        for(int j = 0; j < k; ++j){
             int raw_pos, dec;
-            if (scanf("%d %d", &raw_pos, &dec) != 2) {
+            if(scanf("%d %d", &raw_pos, &dec) != 2){
                 fprintf(stderr, "Erro lendo passo %d da thread %d\n", j, i);
                 exit(1);
             }
-            if (raw_pos < 1 || raw_pos > N_positions) {
+            if(raw_pos < 1 || raw_pos > N_positions){
                 fprintf(stderr, "Posição inválida %d (esperado 1..%d) para thread %d\n", raw_pos, N_positions, i);
                 exit(1);
             }
@@ -90,15 +90,16 @@ ThreadPlan* read_input(pthread_t **th_out) {
 }
 
 //Função para liberar a memória alocada pelos elementos do programa
-void free_resources(ThreadPlan *plans, pthread_t *th) {
-    for (int i = 0; i < N_threads; ++i) {
+void free_resources(ThreadPlan *plans, pthread_t *th){
+    for(int i = 0; i < N_threads; ++i){
         free(plans[i].pos);
         free(plans[i].stay);
     }
+
     free(plans);
     free(th);
 
-    for (int i = 0; i < N_positions; ++i) {
+    for(int i = 0; i < N_positions; ++i){
         pthread_mutex_destroy(&positions[i].mutex);
     }
     free(positions);
@@ -108,7 +109,7 @@ void free_resources(ThreadPlan *plans, pthread_t *th) {
 static void queue_push(Position* p, WaitNode* node){
     node->next = NULL;
     if(!p->tail) p->head = p->tail = node;
-    else {
+    else{
         p->tail->next = node;
         p->tail = node;
     }
@@ -117,9 +118,9 @@ static void queue_push(Position* p, WaitNode* node){
 //Função que remove um elemento da fila da posição
 static void queue_remove(Position* p, WaitNode* prev, WaitNode* node){
     //Remove nó com prev conhecido (prev == NULL se for head) 
-    if (prev) prev->next = node->next;
+    if(prev) prev->next = node->next;
     else p->head = node->next;
-    if (p->tail == node) p->tail = prev;
+    if(p->tail == node) p->tail = prev;
     node->next = NULL;
 }
 
@@ -132,9 +133,9 @@ Função que vai tenta formar dupla na posição p:
     - Atualiza occupied=2 (posição ocupada pela dupla).
 */
 static void try_form_pair(Position* p){
-    if (p->occupied != 0) return;
+    if(p->occupied != 0) return;
     WaitNode* i = p->head;
-    if (!i) return;
+    if(!i) return;
 
     WaitNode* prev_j = i;
     WaitNode* j = i->next;
@@ -142,9 +143,9 @@ static void try_form_pair(Position* p){
         prev_j = j;
         j = j->next;
     }
-    if (!j) return; //Sem par disponível
+    if(!j) return; //Sem par disponível
 
-    /* remove j (usando prev_j), depois remove i (head) */
+    //Remove j (usando prev_j), depois remove i (head)
     queue_remove(p, prev_j, j);
     queue_remove(p, NULL, i);
 
@@ -171,7 +172,7 @@ void position_in(int gid, int pos_idx){
     pthread_mutex_lock(&p->mutex);
 
     WaitNode* self = malloc(sizeof(WaitNode));
-    if (!self) { perror("malloc"); exit(1); }
+    if(!self) { perror("malloc"); exit(1); }
     self->gid = gid;
     self->chosen = 0;
     self->next = NULL;
@@ -179,17 +180,17 @@ void position_in(int gid, int pos_idx){
 
     queue_push(p, self);
 
-    /* tenta formar par (caso já existisse outro adequado) */
+    //Tenta formar par (caso já existisse outro adequado)
     try_form_pair(p);
 
     while(!self->chosen){
-        /* bloqueia no seu cond (evita usar uma cond global que não distingue tickets) */
+        //Bloqueia na cond da posição -> evita usar uma cond global que não distingue tickets)
         pthread_cond_wait(&self->cv, &p->mutex);
     }
 
     pthread_mutex_unlock(&p->mutex);
 
-    /* ticket não é mais necessário */
+    //Ticket não é mais necessário
     pthread_cond_destroy(&self->cv);
     free(self);
 }
@@ -225,15 +226,16 @@ Função que cada thread vai aplicar para executar sua movimentação:
 void* thread_main(void *arg){
     ThreadPlan *tp = (ThreadPlan*)arg;
 
-    if (tp->k <= 0) return NULL;
+    if(tp->k <= 0) return NULL;
 
+    //Delay inicial da thread
     struct timespec zzz;
     zzz.tv_sec  = tp->start_delay / 10;
     zzz.tv_nsec = (tp->start_delay % 10) * 100L * 1000000L;
-    if (zzz.tv_nsec >= 1000000000L) zzz.tv_nsec = 999999999L;
+    if(zzz.tv_nsec >= 1000000000L) zzz.tv_nsec = 999999999L;
     nanosleep(&zzz, NULL);
 
-    /* primeira posição: espera formar dupla antes de sair desta função */
+    //Primeira posição: espera formar dupla antes de sair desta função
     position_in(tp->gid, tp->pos[0]);
     passa_tempo(tp->tid, tp->gid, tp->pos[0] + 1, tp->stay[0]);
 
@@ -241,8 +243,8 @@ void* thread_main(void *arg){
         int prev = tp->pos[i-1];
         int next = tp->pos[i];
 
-        position_in(tp->gid, next);  // bloqueia até ser parte da dupla em next
-        position_out(prev);          // só libera prev depois de garantir entrada em next
+        position_in(tp->gid, next);  //Bloqueia até ser parte da dupla em next
+        position_out(prev);          //Só libera prev depois de garantir entrada em next
 
         passa_tempo(tp->tid, tp->gid, next + 1, tp->stay[i]);
     }
@@ -256,8 +258,10 @@ int main(void){
     pthread_t *th;
     ThreadPlan *plans = read_input(&th);
 
+    //função para zerar marcador de tempo
     inicia_tempo();
 
+    //Criação das threads
     for(int i = 0; i < N_threads; ++i){
         if(pthread_create(&th[i], NULL, thread_main, &plans[i]) != 0){
             perror("pthread_create");
