@@ -1,12 +1,12 @@
 # Nome do executável
-TARGET = duplas
+TARGET = main
 
 # Diretórios
 OBJDIR = obj
 BINDIR = bin
 
 # Arquivos fonte
-SRCS = duplas.c passa_tempo.c
+SRCS = main.c passa_tempo.c
 
 # Arquivos objeto (na pasta obj)
 OBJS = $(SRCS:%.c=$(OBJDIR)/%.o)

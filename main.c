@@ -7,15 +7,14 @@
 //Estrutura de representação de um elemento da fila
 typedef struct WaitNode {
     int gid;                //Id de grupo da thread
-    pthread_cond_t cv;      //
+    pthread_cond_t cv;      //Condição usada apenas para essa thread ser acordada
     int chosen;             //Indicador de espera (0 = aguardando, 1 = selecionado para entrar)
     struct WaitNode* next;  //Ponteiro para o próximo elemento da fila
 } WaitNode;
 
 //Estrutura de representação da posição
 typedef struct {
-    pthread_mutex_t mutex;  //
-    pthread_cond_t cond;    /* não usado para seleção (usamos conds por ticket), mas mantido por segurança */
+    pthread_mutex_t mutex;  //Protege o acesso à fila de espera e variáveis internas
     WaitNode* head;         //Elemento de início da fila
     WaitNode* tail;         //Elemento de fim da fila
     int occupied;           //Quantidade de threads dentro da posição/* quantas threads "dentro" (esperamos 2) */
@@ -45,7 +44,6 @@ ThreadPlan* read_input(pthread_t **th_out) {
     if (!positions) { perror("calloc"); exit(1); }
     for (int i = 0; i < N_positions; ++i) {
         pthread_mutex_init(&positions[i].mutex, NULL);
-        pthread_cond_init(&positions[i].cond, NULL);
         positions[i].head = positions[i].tail = NULL;
         positions[i].occupied = 0;
     }
@@ -102,12 +100,11 @@ void free_resources(ThreadPlan *plans, pthread_t *th) {
 
     for (int i = 0; i < N_positions; ++i) {
         pthread_mutex_destroy(&positions[i].mutex);
-        pthread_cond_destroy(&positions[i].cond);
     }
     free(positions);
 }
 
-//Função para inserir um elemento da fila
+//Função para inserir um elemento no final da fila da posição
 static void queue_push(Position* p, WaitNode* node){
     node->next = NULL;
     if(!p->tail) p->head = p->tail = node;
@@ -117,7 +114,7 @@ static void queue_push(Position* p, WaitNode* node){
     }
 }
 
-//Função que remove um elemento da fila
+//Função que remove um elemento da fila da posição
 static void queue_remove(Position* p, WaitNode* prev, WaitNode* node){
     //Remove nó com prev conhecido (prev == NULL se for head) 
     if (prev) prev->next = node->next;
@@ -128,8 +125,11 @@ static void queue_remove(Position* p, WaitNode* prev, WaitNode* node){
 
 /* 
 Função que vai tenta formar dupla na posição p:
-    - só forma se occupied == 0 (posição vazia) e houver par (i,j) com gid diferente.
-    - escolhe primeiro i (= head) e o primeiro j após i com gid != i->gid.
+    - Verifica se a posição está vazia (occupied == 0). 
+    - Se houver na fila ao menos dois threads de grupos diferentes, 
+    escolhe o primeiro da fila (i) e o primeiro após ele com gid diferente (j).
+    - Remove ambos da fila, marca-os como chosen e acorda suas condições. 
+    - Atualiza occupied=2 (posição ocupada pela dupla).
 */
 static void try_form_pair(Position* p){
     if (p->occupied != 0) return;
@@ -157,7 +157,14 @@ static void try_form_pair(Position* p){
     pthread_cond_signal(&j->cv);
 }
 
-//Função para entrar em uma posição: cria ticket, enfileira e espera ser escolhido
+/*
+Função para entrar em uma posição:
+    - Cria um ticket (WaitNode) para representar a thread aguardando. 
+    - Insere na fila da posição. 
+    - Se possível formar dupla (com outra thread já esperando), chama try_form_pair. 
+    - Bloqueia até ser escolhido (chosen=1). 
+    - Após desbloquear, libera mutex e destrói ticket.
+*/
 void position_in(int gid, int pos_idx){
     Position *p = &positions[pos_idx];
 
@@ -187,7 +194,11 @@ void position_in(int gid, int pos_idx){
     free(self);
 }
 
-//Função para sair de uma posição: decrementa occupied; se ficar 0 tenta formar próxima dupla
+/*
+Função para sair de uma posição:    
+    - Thread sai da posição, decrementa occupied. 
+    - Se posição fica vazia (occupied==0), tenta formar próxima dupla (a partir dos que estão aguardando na fila).
+*/
 void position_out(int pos_idx){
     Position* p = &positions[pos_idx];
     pthread_mutex_lock(&p->mutex);
@@ -200,7 +211,17 @@ void position_out(int pos_idx){
     pthread_mutex_unlock(&p->mutex);
 }
 
-//Função que cada thread vai aplicar para executar sua movimentação
+/*
+Função que cada thread vai aplicar para executar sua movimentação:
+    - Primeiro, dorme pelo atraso inicial (start_delay). 
+    - Depois, tenta entrar na primeira posição (espera formar dupla). 
+    - Chama passa_tempo() para simular o tempo gasto naquela posição. 
+    - Para cada passo seguinte: 
+        - Garante entrada na próxima posição (position_in). 
+        - Só libera a posição anterior (position_out) depois de entrar na nova. 
+        - Executa passa_tempo() novamente. 
+    - No final, libera a última posição.
+*/
 void* thread_main(void *arg){
     ThreadPlan *tp = (ThreadPlan*)arg;
 
