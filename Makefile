@@ -38,7 +38,7 @@ $(BINDIR):
 
 # Executa o programa com redirecionamento de entrada e saída
 run: build
-	./$(BINDIR)/$(TARGET) < entrada.txt | LC_ALL=C sort -n > saida.txt
+	./$(BINDIR)/$(TARGET) 
 
 # Remove binários e temporários
 clean:
